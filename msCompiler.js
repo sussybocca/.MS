@@ -14,10 +14,15 @@ const MSCompiler = (() => {
       stats: {},
       onLoad: {},
       state: {},
-      update: {}
+      update: {},
+      loaded: false,
+      moddedItems: [],
+      createdItems: [],
+      errors: []
     };
 
     let currentSection = null;
+    let currentCustomItem = null;
 
     for (let line of lines) {
       // === MOD LOAD ===
@@ -30,28 +35,32 @@ const MSCompiler = (() => {
         mod.startupMessage = line.replace('mod load appear message', '').trim();
       }
 
-      // === MOD CUSTOM ===
+      // === MOD CUSTOM STATS ===
       else if (line.startsWith('mod custom')) {
         const statName = line.replace('mod custom', '').trim();
         currentSection = 'stats';
         if (!mod.stats[statName]) mod.stats[statName] = {};
+        currentCustomItem = statName;
       } else if (/^(power|health|swordPower|rotating|turning)/.test(line)) {
         let [key, ...rest] = line.split(/\s+/);
         let val = rest.join(' ');
 
-        // Convert numeric and boolean values
         if (!isNaN(parseFloat(val))) val = parseFloat(val);
         else if (val.toLowerCase() === 'true') val = true;
         else if (val.toLowerCase() === 'false') val = false;
 
-        mod.stats[key] = val;
+        if (currentCustomItem) mod.stats[currentCustomItem][key] = val;
+        else mod.stats[key] = val;
       }
 
       // === ONLOAD EVENTS ===
-      else if (line.startsWith('upon mod loaded if failed:')) {
-        mod.onLoad.failed = line.split(':')[1].trim();
-      } else if (line.startsWith('upon mod loaded if succeed:')) {
-        mod.onLoad.success = line.split(':')[1].trim();
+      else if (line.startsWith('mod upon loaded if failed:') || line.startsWith('fire_mods upon loaded:error')) {
+        const msg = line.split(':').slice(1).join(':').trim();
+        if (line.startsWith('fire_mods')) mod.errors.push(msg);
+        else mod.onLoad.failed = msg;
+      } else if (line.startsWith('mod upon loaded if succeed:') || line.startsWith('fire_mods upon loaded:success')) {
+        const msg = line.split(':').slice(1).join(':').trim();
+        mod.onLoad.success = msg;
       }
 
       // === MOD STATE ===
@@ -66,12 +75,32 @@ const MSCompiler = (() => {
         const datePart = line.replace('mod update eq date', '').trim();
         mod.update.date = datePart.split('eq')[0].trim();
         mod.update.enabled = datePart.includes('true');
-      } else if (line.startsWith('mod updated:sucess')) {
+      } else if (line.startsWith('mod updated:success')) {
         mod.update.result = mod.update.result || {};
         mod.update.result.success = line.includes('true');
       } else if (line.startsWith('mod updated:failed')) {
         mod.update.result = mod.update.result || {};
         mod.update.result.failed = line.includes('true');
+      }
+
+      // === MOD LOADED FLAG ===
+      else if (line.startsWith('mod loaded: equal')) {
+        mod.loaded = line.includes('true');
+      }
+
+      // === MODDED ITEMS ===
+      else if (line.startsWith('modded items eq create')) {
+        currentSection = 'moddedItems';
+      } else if (line.startsWith('create')) {
+        // e.g., create super:sword png image eq sword:png
+        const parts = line.split('eq').map(p => p.trim());
+        mod.createdItems.push({
+          name: parts[0].replace('create', '').trim(),
+          image: parts[1] || null,
+          enabled: parts[2] ? parts[2].toLowerCase() === 'true' : true
+        });
+      } else if (line.startsWith('mod items equal')) {
+        mod.moddedItems.push(line.replace('mod items equal', '').trim());
       }
     }
 
